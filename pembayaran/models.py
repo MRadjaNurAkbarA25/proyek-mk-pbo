@@ -52,10 +52,9 @@ class Pembayaran(models.Model):
 
     @staticmethod
     def pencatat_cash_sah(transaksi, user):
-        """Servis di bengkel dicatat kasir; home service dicatat mekanik yang menanganinya."""
-        if transaksi.tipe_layanan == TransaksiServis.TIPE_HOME_SERVICE:
-            return bool(transaksi.mekanik_id) and transaksi.mekanik.user_id == user.pk
-        return user.role == "KASIR"
+        """Kompatibilitas API; kebijakan akses didefinisikan di pembayaran.aturan."""
+        from .aturan import pencatat_cash_sah
+        return pencatat_cash_sah(transaksi, user)
 
     @classmethod
     def catat_cash(cls, transaksi, uang_dibayar, oleh):
@@ -90,20 +89,7 @@ class Pembayaran(models.Model):
                     transaksi=transaksi, total=transaksi.total_biaya, metode=metode,
                     dicatat_oleh=oleh,
                 )
-                if metode == cls.METODE_CASH:
-                    PembayaranCash.objects.create(
-                        pembayaran=pembayaran, uang_dibayar=data.get("uang_dibayar")
-                    )
-                elif metode == cls.METODE_TRANSFER:
-                    PembayaranTransfer.objects.create(
-                        pembayaran=pembayaran, nomor_referensi=data.get("nomor_referensi", "").strip()
-                    )
-                else:
-                    PembayaranEWallet.objects.create(
-                        pembayaran=pembayaran,
-                        provider=data.get("provider", "").strip(),
-                        nomor_transaksi=data.get("nomor_transaksi", "").strip(),
-                    )
+                STRATEGI_PEMBAYARAN[metode].buat_detail(pembayaran, data)
                 return pembayaran
         except IntegrityError:
             winner = cls.objects.filter(transaksi=transaksi).first()
@@ -115,11 +101,8 @@ class Pembayaran(models.Model):
         conflict = "Transaksi sudah dibayar dengan data pembayaran berbeda."
         if self.metode != metode:
             raise ValidationError(conflict, code="payment_conflict")
-        fields = {
-            self.METODE_CASH: ("uang_dibayar",),
-            self.METODE_TRANSFER: ("nomor_referensi",),
-            self.METODE_EWALLET: ("provider", "nomor_transaksi"),
-        }[metode]
+        strategi = STRATEGI_PEMBAYARAN[metode]
+        fields = strategi.field_wajib
         detail = self.detail()
         if detail is None:
             raise ValidationError("Detail pembayaran yang tersimpan tidak ditemukan.")
@@ -133,19 +116,30 @@ class Pembayaran(models.Model):
         return self
 
     def detail(self):
-        for nama in ("pembayarancash", "pembayarantransfer", "pembayarane_wallet"):
-            try:
-                return getattr(self, nama)
-            except (AttributeError, ObjectDoesNotExist):
-                continue
-        return None
+        strategi = STRATEGI_PEMBAYARAN.get(self.metode)
+        if strategi is None:
+            return None
+        try:
+            return getattr(self, strategi.relasi)
+        except (AttributeError, ObjectDoesNotExist):
+            return None
 
     def ringkasan(self):
         detail = self.detail()
         return detail.ringkasan() if detail else self.get_metode_display()
 
 
-class PembayaranCash(models.Model):
+class DetailPembayaran(models.Model):
+    """Kontrak abstrak perilaku detail metode pembayaran."""
+
+    class Meta:
+        abstract = True
+
+    def ringkasan(self):
+        raise NotImplementedError("Setiap detail pembayaran harus menyediakan ringkasan().")
+
+
+class PembayaranCash(DetailPembayaran):
     pembayaran = models.OneToOneField(Pembayaran, on_delete=models.CASCADE, related_name="pembayarancash")
     uang_dibayar = models.DecimalField(max_digits=12, decimal_places=2)
 
@@ -164,7 +158,7 @@ class PembayaranCash(models.Model):
         return f"Cash — Dibayar {rupiah(self.uang_dibayar)}; Kembalian {rupiah(self.hitung_kembalian())}"
 
 
-class PembayaranTransfer(models.Model):
+class PembayaranTransfer(DetailPembayaran):
     pembayaran = models.OneToOneField(Pembayaran, on_delete=models.CASCADE, related_name="pembayarantransfer")
     nomor_referensi = models.CharField(max_length=100)
 
@@ -180,7 +174,7 @@ class PembayaranTransfer(models.Model):
         return f"Transfer — Referensi {self.nomor_referensi}"
 
 
-class PembayaranEWallet(models.Model):
+class PembayaranEWallet(DetailPembayaran):
     pembayaran = models.OneToOneField(Pembayaran, on_delete=models.CASCADE, related_name="pembayarane_wallet")
     provider = models.CharField(max_length=50)
     nomor_transaksi = models.CharField(max_length=100)
@@ -195,6 +189,37 @@ class PembayaranEWallet(models.Model):
 
     def ringkasan(self):
         return f"E-Wallet — {self.provider}; Transaksi {self.nomor_transaksi}"
+
+
+class _StrategiDetailPembayaran:
+    """Pemetaan metode pembayaran ke detail dan data yang mengidentifikasi retry."""
+    def __init__(self, model, relasi, field_wajib, mapping_bukti=None):
+        self.model = model
+        self.relasi = relasi
+        self.field_wajib = field_wajib
+        self.mapping_bukti = mapping_bukti
+
+    def buat_detail(self, pembayaran, data):
+        nilai = {nama: (data.get(nama, "") if nama != "uang_dibayar" else data.get(nama))
+                 for nama in self.field_wajib}
+        for nama, valore in tuple(nilai.items()):
+            if isinstance(valore, str):
+                nilai[nama] = valore.strip()
+        return self.model.objects.create(pembayaran=pembayaran, **nilai)
+
+
+STRATEGI_PEMBAYARAN = {
+    Pembayaran.METODE_CASH: _StrategiDetailPembayaran(
+        PembayaranCash, "pembayarancash", ("uang_dibayar",)),
+    Pembayaran.METODE_TRANSFER: _StrategiDetailPembayaran(
+        PembayaranTransfer, "pembayarantransfer", ("nomor_referensi",), "BANK"),
+    Pembayaran.METODE_EWALLET: _StrategiDetailPembayaran(
+        PembayaranEWallet, "pembayarane_wallet", ("provider", "nomor_transaksi"), "E_MONEY"),
+}
+STRATEGI_BERDASARKAN_BUKTI = {
+    strategi.mapping_bukti: metode for metode, strategi in STRATEGI_PEMBAYARAN.items()
+    if strategi.mapping_bukti is not None
+}
 
 
 class PenyimpananPrivat(FileSystemStorage):
@@ -342,16 +367,13 @@ class BuktiPembayaran(models.Model):
         # Dicek lagi di sini: dua bukti MENUNGGU bisa membawa referensi yang sama.
         self._pastikan_referensi_belum_dipakai(self.nama_penyedia, self.nomor_referensi, kecuali=self.pk)
         self._ambil_keputusan(petugas, self.STATUS_DISETUJUI)
-        if self.jenis == self.JENIS_BANK:
-            pembayaran = Pembayaran.buat(
-                self.transaksi, Pembayaran.METODE_TRANSFER, oleh=petugas,
-                nomor_referensi=self.nomor_referensi,
-            )
-        else:
-            pembayaran = Pembayaran.buat(
-                self.transaksi, Pembayaran.METODE_EWALLET, oleh=petugas,
-                provider=self.nama_penyedia, nomor_transaksi=self.nomor_referensi,
-            )
+        metode = STRATEGI_BERDASARKAN_BUKTI[self.jenis]
+        data = (
+            {"nomor_referensi": self.nomor_referensi}
+            if metode == Pembayaran.METODE_TRANSFER
+            else {"provider": self.nama_penyedia, "nomor_transaksi": self.nomor_referensi}
+        )
+        pembayaran = Pembayaran.buat(self.transaksi, metode, oleh=petugas, **data)
         catat_linimasa_bayar(
             self.transaksi,
             f"Pembayaran {self.get_jenis_display()} diterima. Nota sudah bisa dibuka.",

@@ -1,18 +1,17 @@
-"""Angka badge semua role: context processor yang sama dipakai template dan endpoint /accounts/notifikasi/."""
+"""Registri penyedia badge; fitur mendaftarkan angka tanpa diimpor accounts."""
 
-from kasir.context_processors import pengajuan_menunggu
-from mekanik.context_processors import pesan_pelanggan
-from pelanggan.context_processors import kabar_pelanggan
-from pembayaran.context_processors import bukti_menunggu
-from pembelian.context_processors import pembelian_draf
-from sparepart.context_processors import stok_kritis
+_PEMBERI_ANGKA = []
 
-PEMBERI_ANGKA = (pengajuan_menunggu, pesan_pelanggan, kabar_pelanggan, bukti_menunggu, stok_kritis, pembelian_draf)
+
+def daftarkan_pemberi(pemberi):
+    """Daftarkan context provider idempoten saat app siap."""
+    if pemberi not in _PEMBERI_ANGKA:
+        _PEMBERI_ANGKA.append(pemberi)
+    return pemberi
 
 
 def angka_badge(request):
-    """Gabungan angka untuk role yang login; tiap context processor memeriksa role-nya sendiri."""
     hasil = {}
-    for pemberi in PEMBERI_ANGKA:
+    for pemberi in tuple(_PEMBERI_ANGKA):
         hasil.update(pemberi(request))
     return hasil

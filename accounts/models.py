@@ -76,8 +76,7 @@ class User(AbstractUser):
         if profil is not None:
             # Cuti tidak pernah diubah perbarui_status_otomatis(), jadi mekanik
             # nonaktif tidak akan muncul lagi di pilihan home service.
-            profil.status = Mekanik.STATUS_CUTI
-            profil.save(update_fields=["status"])
+            profil.nonaktifkan()
 
     def aktifkan(self):
         if self.role not in self.ROLE_BISA_DINONAKTIFKAN:
@@ -86,9 +85,7 @@ class User(AbstractUser):
         self.save(update_fields=["is_active"])
         profil = getattr(self, "profil_mekanik", None)
         if profil is not None:
-            profil.status = Mekanik.STATUS_TERSEDIA
-            profil.save(update_fields=["status"])
-            profil.perbarui_status_otomatis()
+            profil.aktifkan()
 
 
 class Mekanik(models.Model):
@@ -108,6 +105,17 @@ class Mekanik(models.Model):
 
     def __str__(self):
         return self.user.username
+
+    def nonaktifkan(self):
+        """Tandai profil mekanik cuti saat akun dinonaktifkan."""
+        self.status = self.STATUS_CUTI
+        self.save(update_fields=["status"])
+
+    def aktifkan(self):
+        """Aktifkan kembali profil dan hitung status pekerjaan terkini."""
+        self.status = self.STATUS_TERSEDIA
+        self.save(update_fields=["status"])
+        self.perbarui_status_otomatis()
 
     # ---- Perilaku Mekanik (encapsulation): status dikelola lewat method ----
     @property

@@ -8,7 +8,8 @@ def stok_kritis(request):
     pengguna = getattr(request, "user", None)
     if not (pengguna and pengguna.is_authenticated):
         return {}
-    if not (pengguna.role in ("KASIR", "MEKANIK", "ADMIN") or pengguna.is_superuser):
+    from accounts.roles import punya_role
+    if not punya_role(pengguna, "KASIR", "MEKANIK", "ADMIN"):
         return {}
     kritis = Sparepart.kritis()
     return {

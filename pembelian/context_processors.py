@@ -7,6 +7,7 @@ def pembelian_draf(request):
     pengguna = getattr(request, "user", None)
     if not (pengguna and pengguna.is_authenticated):
         return {}
-    if not (pengguna.role == "ADMIN" or pengguna.is_superuser):
+    from accounts.roles import punya_role
+    if not punya_role(pengguna, "ADMIN"):
         return {}
     return {"jumlah_pembelian_draf": PembelianSparepart.draf().count()}
