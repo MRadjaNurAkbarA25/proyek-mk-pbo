@@ -289,34 +289,9 @@ class TransaksiServis(models.Model):
         return self._status_tampil(untuk_pelanggan=True)
 
     def _status_tampil(self, untuk_pelanggan):
-        def pilih(staf, pelanggan, nada):
-            return StatusAkhir(pelanggan if untuk_pelanggan else staf, nada)
-
-        if self.status == self.STATUS_DIBATALKAN:
-            return StatusAkhir("Dibatalkan", "gagal")
-        if self.status == self.STATUS_SELESAI:
-            if self.sudah_dibayar:
-                return StatusAkhir("Selesai · Lunas", "selesai")
-            if self.bukti_bayar_diperiksa:
-                return pilih("Selesai · Menunggu verifikasi bayar",
-                             "Selesai · Bukti sedang diperiksa", "menunggu")
-            return StatusAkhir("Selesai · Belum dibayar", "gagal")
-        if self.status == self.STATUS_MENUNGGU_KONFIRMASI_MEKANIK:
-            return StatusAkhir("Menunggu mekanik menerima", "menunggu")
-        if self.status == self.STATUS_MENUNGGU_KONFIRMASI:
-            # Didahulukan dari kedatangan: diagnosis bisa dijawab sebelum kendaraan dibawa.
-            return pilih("Menunggu persetujuan pelanggan", "Menunggu persetujuan Anda", "menunggu")
-        if self.menunggu_kedatangan:
-            # Termasuk home service yang dilanjutkan di bengkel saat sudah DIKERJAKAN.
-            return pilih("Menunggu kendaraan tiba", "Menunggu kendaraan Anda tiba", "menunggu")
-        if self.status == self.STATUS_DIKERJAKAN:
-            return StatusAkhir("Sedang dikerjakan", "proses")
-        # MENUNGGU
-        if self.mekanik_id is None:
-            return StatusAkhir("Menunggu mekanik", "menunggu")
-        if self.tipe_layanan == self.TIPE_HOME_SERVICE:
-            return pilih("Ditangani mekanik di lokasi", "Ditangani mekanik di lokasi Anda", "proses")
-        return pilih("Diperiksa mekanik", "Sedang diperiksa mekanik", "proses")
+        # Kompatibilitas untuk pemanggil lama; logika tampilan berada di modul khusus.
+        from .tampilan import status_tampil
+        return status_tampil(self, untuk_pelanggan)
 
     @classmethod
     def berkabar_baru_untuk(cls, pelanggan):
@@ -692,17 +667,9 @@ class TransaksiServis(models.Model):
 
     @property
     def total_tampil(self):
-        """Total untuk ditampilkan; total_biaya sendiri (nota, laporan) tidak berubah.
-
-        Sebelum dikerjakan belum ada layanan, jadi angkanya belum ada (bukan Rp 0).
-        """
-        if self.status == self.STATUS_DIBATALKAN:
-            return TotalTampil(None, "")
-        if self.status == self.STATUS_SELESAI:
-            return TotalTampil(self.total_biaya, "")
-        if self.status == self.STATUS_DIKERJAKAN:
-            return TotalTampil(self.total_biaya, "sementara")
-        return TotalTampil(None, "Dihitung setelah diagnosis")
+        """Nilai tampilan total biaya, tanpa mengubah total biaya transaksi."""
+        from .tampilan import total_tampil
+        return total_tampil(self)
 
     @property
     def bisa_dilanjutkan_di_bengkel(self):
