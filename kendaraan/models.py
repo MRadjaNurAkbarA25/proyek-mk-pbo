@@ -1,14 +1,20 @@
-from datetime import timedelta
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import ClassVar, Final, TypeVar
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
-from django.db.models import Max, Q
+from django.db.models import Max, Q, QuerySet
 from django.utils import timezone
 from accounts.models import Pelanggan
 
 # Status TransaksiServis.STATUS_SELESAI, ditulis langsung karena app ini tidak
 # boleh mengimpor app servis (servis yang mengimpor kendaraan).
-_SELESAI = "SELESAI"
+_SELESAI: Final[str] = "SELESAI"
+
+# Bounded generic: QuerySet[Mobil] tetap QuerySet[Mobil] setelah dianotasi, tidak melebar ke Kendaraan.
+TKendaraan = TypeVar("TKendaraan", bound="Kendaraan")
 
 
 class Kendaraan(models.Model):
@@ -18,11 +24,11 @@ class Kendaraan(models.Model):
     #: query yang perlu memuat subkelas sekaligus memakai relasi_subkelas(),
     #: dan spesifik() mencoba nama-nama ini satu per satu. Menambah jenis
     #: kendaraan cukup menambah satu nama di sini plus satu class baru.
-    SUBKELAS = ("mobil", "motor")
+    SUBKELAS: ClassVar[tuple[str, ...]] = ("mobil", "motor")
 
     #: Jarak antarservis berkala yang dianjurkan. Bawaan untuk semua
     #: kendaraan; tiap subkelas menimpanya dengan angkanya sendiri.
-    INTERVAL_SERVIS_BERKALA_HARI = 90
+    INTERVAL_SERVIS_BERKALA_HARI: ClassVar[int] = 90
 
     pelanggan = models.ForeignKey(
         Pelanggan, on_delete=models.CASCADE, related_name="daftar_kendaraan"
@@ -44,12 +50,12 @@ class Kendaraan(models.Model):
         return "mobil"
 
     @classmethod
-    def relasi_subkelas(cls, awalan=""):
+    def relasi_subkelas(cls, awalan: str = "") -> tuple[str, ...]:
         """Nama relasi subkelas untuk select_related; awalan mis. "kendaraan__" dari TransaksiServis."""
         return tuple(f"{awalan}{nama}" for nama in cls.SUBKELAS)
 
     @classmethod
-    def model_subkelas(cls):
+    def model_subkelas(cls) -> tuple[type[Kendaraan], ...]:
         """Class setiap subkelas (Mobil, Motor), dibaca dari SUBKELAS."""
         return tuple(getattr(cls, nama).related.related_model for nama in cls.SUBKELAS)
 
@@ -99,7 +105,7 @@ class Kendaraan(models.Model):
 
     # ---- Pengingat servis berkala ----
     @classmethod
-    def dengan_servis_terakhir(cls, queryset):
+    def dengan_servis_terakhir(cls, queryset: QuerySet[TKendaraan]) -> QuerySet[TKendaraan]:
         """Queryset + tanggal servis SELESAI terakhir, supaya halaman daftar
         tidak membuat satu query per kendaraan."""
         return queryset.annotate(selesai_terakhir=Max(
@@ -108,7 +114,7 @@ class Kendaraan(models.Model):
     def servis_terakhir(self):
         """Tanggal transaksi SELESAI terakhir kendaraan ini, atau None."""
         if "selesai_terakhir" in self.__dict__:
-            waktu = self.selesai_terakhir
+            waktu: datetime | None = self.__dict__["selesai_terakhir"]
         else:
             waktu = self.transaksiservis_set.filter(status=_SELESAI).aggregate(t=Max("tanggal"))["t"]
         return timezone.localtime(waktu).date() if waktu else None

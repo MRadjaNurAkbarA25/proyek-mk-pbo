@@ -1,15 +1,16 @@
 """Hierarki class Laporan (rancangan dokumen bagian 5E).
 
     Laporan (abstract)
-    |-- LaporanServis
-    |-- LaporanPendapatan
-    |-- LaporanStok
-    |-- LaporanMekanik
-    `-- LaporanPembelian
+    |-- LaporanDenganRentangTanggal (abstract)
+    |   |-- LaporanServis
+    |   |-- LaporanPendapatan
+    |   |-- LaporanMekanik
+    |   `-- LaporanPembelian
+    `-- LaporanStok
 
 Konsep OOP (NFR-4):
     Abstraction   Laporan adalah ABC; ambil_data() @abstractmethod wajib diisi turunan.
-    Inheritance   Turunan mewarisi penyaringan tanggal dan kerangka konteks.
+    Inheritance   Laporan bertanggal mewarisi filter tanggal; semua laporan memakai kerangka konteks.
     Encapsulation Logika tanggal tersembunyi di _baca_rentang() dan _saring_tanggal().
     Polymorphism  konteks() dipanggil sama untuk semua laporan, hasilnya berbeda
                   (lihat SEMUA_LAPORAN di bawah).
@@ -38,16 +39,12 @@ PER_HALAMAN_LAPORAN = 25
 
 
 class Laporan(ABC):
-    """Kelas dasar laporan admin: `LaporanPendapatan(request).konteks()`, sama untuk semua turunan."""
+    """Kontrak dan perilaku umum semua laporan admin."""
 
     judul = "Laporan"
-    #: Laporan yang tidak ada hubungannya dengan tanggal (mis. stok) mematikan
-    #: ini, sehingga kolom rentang tanggal tidak ikut dikirim ke template.
-    pakai_rentang_tanggal = True
 
     def __init__(self, request):
         self.request = request
-        self.tanggal_mulai, self.tanggal_selesai = self._baca_rentang()
 
     # ------------------------------------------------------------ abstraksi
     @abstractmethod
@@ -56,11 +53,22 @@ class Laporan(ABC):
 
     # ------------------------------------------------- dipakai semua turunan
     def konteks(self):
-        """Gabungan isi laporan dan keterangan rentang tanggalnya."""
-        data = dict(self.ambil_data())
-        if self.pakai_rentang_tanggal:
-            data.setdefault("tanggal_mulai", self.tanggal_mulai)
-            data.setdefault("tanggal_selesai", self.tanggal_selesai)
+        """Data laporan dalam bentuk konteks template."""
+        return dict(self.ambil_data())
+
+
+class LaporanDenganRentangTanggal(Laporan):
+    """Kemampuan tambahan untuk laporan yang memang memakai filter tanggal."""
+
+    def __init__(self, request):
+        super().__init__(request)
+        self.tanggal_mulai, self.tanggal_selesai = self._baca_rentang()
+
+    def konteks(self):
+        """Tambahkan rentang tanggal ke konteks laporan bertanggal."""
+        data = super().konteks()
+        data.setdefault("tanggal_mulai", self.tanggal_mulai)
+        data.setdefault("tanggal_selesai", self.tanggal_selesai)
         return data
 
     # ----------------------------------------------------------- enkapsulasi
@@ -103,7 +111,7 @@ class Laporan(ABC):
         )
 
 
-class LaporanServis(Laporan):
+class LaporanServis(LaporanDenganRentangTanggal):
     """FR-27 — daftar seluruh transaksi servis, bisa disaring status dan tanggal."""
 
     judul = "Laporan Transaksi Servis"
@@ -127,7 +135,7 @@ class LaporanServis(Laporan):
         }
 
 
-class LaporanPendapatan(Laporan):
+class LaporanPendapatan(LaporanDenganRentangTanggal):
     """FR-28 — nilai servis selesai, uang yang benar-benar masuk, dan piutangnya."""
 
     judul = "Laporan Pendapatan"
@@ -169,8 +177,6 @@ class LaporanStok(Laporan):
     """FR-29: stok seluruh sparepart (bisa hanya yang kritis); tanpa rentang tanggal karena stok adalah keadaan saat ini."""
 
     judul = "Laporan Stok Sparepart"
-    pakai_rentang_tanggal = False
-
     def ambil_data(self):
         spareparts = Sparepart.objects.order_by("nama")
         hanya_kritis = self.request.GET.get("kritis") == "1"
@@ -181,7 +187,7 @@ class LaporanStok(Laporan):
         return {"spareparts": spareparts, "hanya_kritis": hanya_kritis}
 
 
-class LaporanMekanik(Laporan):
+class LaporanMekanik(LaporanDenganRentangTanggal):
     """FR-30 — jumlah servis selesai dan pendapatan yang dihasilkan tiap mekanik."""
 
     judul = "Laporan Kinerja Mekanik"
@@ -203,7 +209,7 @@ class LaporanMekanik(Laporan):
         }
 
 
-class LaporanPembelian(Laporan):
+class LaporanPembelian(LaporanDenganRentangTanggal):
     """FR-35: riwayat pembelian + total pengeluaran; turunan kelima (polymorphism).
 
     tanggal-nya DateField, jadi rentang dibaca ulang sebagai date tanpa menulis
