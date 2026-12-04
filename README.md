@@ -28,8 +28,25 @@ python manage.py seed_demo       # akun dan data contoh
 python manage.py runserver
 ```
 
-Akun demo di laptop memakai kata sandi `demo12345`: `admin1`, `kasir1`,
-`mekanik1`, `mekanik2`, `pelanggan1`, `pelanggan2`.
+### Data demo
+
+Akun demo di laptop memakai kata sandi `demo12345` (di server: nilai
+`DJANGO_SANDI_DEMO`). `python manage.py seed_demo --reset` menghapus dan
+mengisi ulang transaksi serta pengajuan demo (keluhan berawalan `[DEMO]`);
+data buatan web tidak disentuh.
+
+| Akun | Yang bisa diperagakan |
+|---|---|
+| `admin1` | Laporan (riwayat 3 bulan, label "dari home service"), Verifikasi Pembayaran, badge stok kritis dan pembelian draf |
+| `kasir1` | Pengajuan menunggu, filter "Perlu tindakan" (tagihan belum dibayar, kendaraan belum tiba), verifikasi bukti transfer |
+| `kasir2` | Akun nonaktif: tidak bisa login |
+| `mekanik1` | Home service di lokasi: peta, Buka di Google Maps, tombol "Pelanggan setuju di lokasi"; antrian bengkel |
+| `mekanik2` | Panggilan home service baru (badge), pesan pelanggan di pekerjaan yang sedang dikerjakan |
+| `mekanik3` | Status Cuti: tidak muncul di pilihan home service |
+| `mekanik4` | Status Tersedia tanpa pekerjaan: bisa dipilih pelanggan di Home Service |
+| `pelanggan1` | Persetujuan diagnosis, linimasa dan kabar mekanik, pengingat servis berkala, alamat + titik peta di profil |
+| `pelanggan2` | Pengajuan ditolak (badge Ajukan Servis), kartu "Tagihan menunggu pembayaran" |
+| `pelanggan3` | Belum punya kendaraan: keadaan kosong dan instruksi tambah kendaraan |
 
 **Setiap habis `git pull`**, jalankan lagi `pip install -r requirements.txt`
 dan `python manage.py migrate`. Keduanya tidak mengubah apa pun kalau memang
@@ -50,24 +67,49 @@ Daftar environment variable ada di [`.env.example`](.env.example). Yang wajib:
 `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0`, `DJANGO_ALLOWED_HOSTS`,
 `DJANGO_CSRF_TRUSTED_ORIGINS`, `DJANGO_HTTPS=1`, dan `DJANGO_DATA_DIR`.
 
-Setiap deploy:
+CSS dan gambar disajikan aplikasi sendiri lewat WhiteNoise.
+
+### Langkah untuk admin server
+
+1. Isi variabel lingkungan wajib di pengaturan server (panel hosting,
+   `docker -e`, atau systemd), bukan di berkas repo:
+   - `DJANGO_SECRET_KEY`: kunci baru, buat dengan
+     `python -c "from django.core.management.utils import get_random_secret_key as k; print(k())"`
+   - `DJANGO_DEBUG=0`
+   - `DJANGO_ALLOWED_HOSTS=bengkelsiaga.pbo.web.id`
+   - `DJANGO_CSRF_TRUSTED_ORIGINS=https://bengkelsiaga.pbo.web.id`
+   - `DJANGO_HTTPS=1`
+   - `DJANGO_DATA_DIR=/data`
+2. Arahkan `DJANGO_DATA_DIR` ke volume yang tidak hilang saat kontainer
+   dibangun ulang. Isinya:
+   - `db.sqlite3`: database;
+   - `media/`: foto profil (dilayani publik di `/media/`);
+   - `privat/`: bukti transfer/QRIS pelanggan, hanya dibuka lewat halaman
+     yang memeriksa akses. Jangan diarahkan ke Nginx atau `/media/`.
+3. Pasang paket: `pip install -r requirements.txt`
+4. Buat tabel: `python manage.py migrate`
+5. Kumpulkan berkas statis: `python manage.py collectstatic --noinput`
+6. (Opsional) Data demo. Kata sandinya wajib diberikan sendiri, karena
+   `demo12345` tertulis di repo publik:
+   `DJANGO_SANDI_DEMO='kata-sandi-pilihan' python manage.py seed_demo`
+7. Akun admin pertama: `python manage.py createsuperuser`
+8. Jalankan aplikasi:
+   `gunicorn bengkel_project.wsgi --bind 0.0.0.0:8000`
+
+Setiap update:
 
 ```bash
+git pull
 pip install -r requirements.txt
 python manage.py migrate
 python manage.py collectstatic --noinput
-gunicorn bengkel_project.wsgi --bind 0.0.0.0:8000
+# lalu restart gunicorn / kontainer
 ```
 
-CSS dan gambar disajikan aplikasi sendiri lewat WhiteNoise.
-
-Akun admin pertama: `python manage.py createsuperuser`. Untuk data demo di
-server, kata sandinya wajib diberikan sendiri, karena `demo12345` tertulis di
-repo publik:
-
-```bash
-DJANGO_SANDI_DEMO='kata-sandi-pilihan' python manage.py seed_demo
-```
+Pemeriksaan sebelum menyalakan: `python manage.py check --deploy` hanya boleh
+menyisakan `security.W004` (HSTS) dan `security.W008` (pengalihan https).
+Keduanya sengaja diserahkan ke Nginx milik admin hosting; alasannya ada di
+`settings.py`.
 
 ## Struktur app
 

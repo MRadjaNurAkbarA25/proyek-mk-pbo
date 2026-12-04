@@ -1,11 +1,8 @@
-"""FR-34: FAQ chat. Chatbot berbasis aturan, tanpa AI.
-
-Semua logika pencocokan ada di Python (faq/pencocokan.py), bukan di
-JavaScript, supaya bisa diuji. JavaScript hanya menampilkan hasilnya.
-"""
+"""FR-34: FAQ chat berbasis aturan, tanpa AI; pencocokan di Python (faq/pencocokan.py) agar bisa diuji."""
 import re
 
 from django.db import models
+from bengkel_project.identitas import info_bengkel
 
 from . import pencocokan
 
@@ -23,12 +20,6 @@ def isi_placeholder(teks, data):
             return f"{nilai['bank']} {nilai['nomor']} a.n. {nilai['atas_nama']}"
         return m.group(0)
     return re.sub(r"\{(\w+)\}", ganti, teks)
-
-
-def info_bengkel():
-    # Satu sumber data bengkel, sama dengan yang dipakai semua template.
-    from landing.context_processors import info_bengkel as info
-    return info(None)
 
 
 class PertanyaanFAQ(models.Model):

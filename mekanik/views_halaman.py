@@ -1,8 +1,4 @@
-"""Halaman mekanik hasil pemecahan menu sesuai desain:
-Antrian Servis Masuk, Pengerjaan & Diagnosis, Panggilan Home Service, Profil & Keahlian.
-
-Isinya sama dengan halaman antrian lama, hanya dipisah per menu.
-"""
+"""Halaman menu mekanik: Antrian Servis Masuk, Pengerjaan & Diagnosis, Panggilan Home Service."""
 from django.contrib import messages
 from django.shortcuts import redirect, render
 
@@ -19,7 +15,7 @@ def pengerjaan_diagnosis(request):
     """Pekerjaan yang sedang dipegang mekanik ini, plus riwayat terakhirnya."""
     mekanik = request.mekanik
     mekanik.perbarui_status_otomatis()
-    semua = T.objects.select_related(*RELASI).filter(mekanik=mekanik)
+    semua = T.dengan_status_bayar(T.objects.select_related(*RELASI).filter(mekanik=mekanik))
     context = {
         "pekerjaan_saya": semua.filter(status__in=STATUS_PEKERJAAN_SAYA).order_by("tanggal"),
         "riwayat": semua.filter(status__in=[T.STATUS_SELESAI, T.STATUS_DIBATALKAN]).order_by("-tanggal")[:10],
@@ -44,7 +40,7 @@ def panggilan_home_service(request):
 
 @mekanik_required
 def profil_mekanik(request):
-    """URL lama. Profil & Keahlian kini digabung ke halaman Profil Saya bersama."""
+    """URL lama; Profil & Keahlian ada di halaman Profil Saya bersama."""
     return redirect("profil_saya")
 
 
