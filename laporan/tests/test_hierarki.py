@@ -8,8 +8,8 @@ bisa diperlakukan sama.
 from django.test import RequestFactory, TestCase
 
 from laporan.laporan import (
-    SEMUA_LAPORAN, Laporan, LaporanMekanik, LaporanPembelian, LaporanPendapatan,
-    LaporanServis, LaporanStok,
+    SEMUA_LAPORAN, Laporan, LaporanDenganRentangTanggal, LaporanMekanik,
+    LaporanPembelian, LaporanPendapatan, LaporanServis, LaporanStok,
 )
 
 
@@ -29,7 +29,7 @@ class HierarkiLaporanTests(TestCase):
         with self.assertRaises(TypeError):
             LaporanSetengahJadi(self.request)
 
-    def test_keempat_turunan_mewarisi_laporan(self):
+    def test_semua_laporan_mewarisi_laporan(self):
         for kelas in SEMUA_LAPORAN:
             self.assertTrue(issubclass(kelas, Laporan), kelas.__name__)
 
@@ -52,12 +52,17 @@ class HierarkiLaporanTests(TestCase):
             )
 
     def test_laporan_stok_tidak_memakai_rentang_tanggal(self):
-        self.assertFalse(LaporanStok.pakai_rentang_tanggal)
+        self.assertFalse(issubclass(LaporanStok, LaporanDenganRentangTanggal))
         konteks = LaporanStok(self.request).konteks()
         self.assertNotIn("tanggal_mulai", konteks)
+        self.assertNotIn("tanggal_selesai", konteks)
+        self.assertFalse(hasattr(LaporanStok(self.request), "tanggal_mulai"))
 
     def test_laporan_bertanggal_mengirim_rentangnya_ke_template(self):
-        for kelas in (LaporanServis, LaporanPendapatan, LaporanMekanik):
+        for kelas in (
+            LaporanServis, LaporanPendapatan, LaporanMekanik, LaporanPembelian,
+        ):
+            self.assertTrue(issubclass(kelas, LaporanDenganRentangTanggal))
             konteks = kelas(self.request).konteks()
             self.assertIn("tanggal_mulai", konteks, kelas.__name__)
             self.assertIn("tanggal_selesai", konteks, kelas.__name__)
